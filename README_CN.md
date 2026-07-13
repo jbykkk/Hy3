@@ -37,6 +37,7 @@
 - [新闻](#新闻)
 - [模型链接](#模型链接)
 - [快速开始](#快速开始)
+- [Hy3 代码评审 MCP Server](#hy3-代码评审-mcp-server)
 - [推理和部署](#推理和部署)
   - [vLLM](#使用-vllm-推理)
   - [SGLang](#使用-sglang-推理)
@@ -133,6 +134,12 @@ print(response.choices[0].message.content)
 > **推理模式**：复杂任务（数学、编程、推理）建议设置 `reasoning_effort="high"`，日常对话可使用默认的 `"no_think"` 直接回复。
 
 具体部署方式请参考下方[推理和部署](#推理和部署)章节。
+
+## Hy3 代码评审 MCP Server
+
+本仓库正在提供一个通过本地 stdio 运行的 Hy3 代码评审 MCP Server，支持审查 Git diff、解释代码变更、生成测试建议和 PR 摘要，可接入 Cursor、CodeBuddy 等 MCP 客户端。
+
+安装、配置、工具说明和客户端示例请参阅 [`mcp_server/README.md`](./mcp_server/README.md)。
 
 ## 推理和部署
 

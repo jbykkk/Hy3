@@ -37,6 +37,7 @@
 - [News](#news)
 - [Model Links](#model-links)
 - [Quickstart](#quickstart)
+- [Hy3 Code Review MCP Server](#hy3-code-review-mcp-server)
 - [Deployment](#deployment)
   - [vLLM](#vllm)
   - [SGLang](#sglang)
@@ -136,6 +137,12 @@ print(response.choices[0].message.content)
 > **Reasoning mode**: Set `reasoning_effort` to `"high"` for complex tasks (math, coding, reasoning) or `"no_think"` for direct responses.
 
 See the [Deployment](#deployment) section below for how to start the API server.
+
+## Hy3 Code Review MCP Server
+
+This repository is adding a local stdio MCP server for Hy3-powered code review. It can review Git diffs, explain changes, suggest tests, and generate pull request summaries for MCP clients such as Cursor and CodeBuddy.
+
+See [`mcp_server/README.md`](./mcp_server/README.md) for installation, configuration, tool documentation, and client examples.
 
 ## Deployment
 

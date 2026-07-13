@@ -8,3 +8,8 @@
 Thumbs.db
 __pycache__/
 *.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.cursor/mcp.json
+.mcp.json
