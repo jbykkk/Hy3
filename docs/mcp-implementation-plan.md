@@ -125,6 +125,7 @@ MCP 客户端负责理解用户意图并选择工具；MCP Server 负责安全�
 HY3_API_KEY=
 HY3_BASE_URL=
 HY3_MODEL=hy3
+HY3_ENV_FILE=
 HY3_REASONING_EFFORT=high
 HY3_TIMEOUT=120
 HY3_MAX_DIFF_CHARS=120000
@@ -134,6 +135,7 @@ HY3_WORKSPACE_ROOT=
 配置层需要做到：
 
 - 不在源码、测试、客户端配置或 Demo 中写入真实凭据；
+- 支持通过显式 `HY3_ENV_FILE` 加载未纳入版本控制的 dotenv 文件，进程环境变量优先；
 - 允许连接活动提供的 API 或本地 vLLM/SGLang OpenAI 兼容服务；
 - 在缺少必需配置时返回明确、可操作的错误；
 - 允许测试注入模拟 Hy3 客户端。
@@ -218,8 +220,10 @@ mcp_server/
 ### 阶段 4：MCP 工具与 Prompt
 
 - 实现 4 个 MCP 工具及清晰的输入 schema 和说明。
+- 工具说明明确使用场景、相邻工具选择、预期输出，并声明只读、非破坏和幂等注解。
 - 为每个工具编写独立 Prompt。
-- 统一输出格式、错误信息和截断提示。
+- 测试建议必须以修复后的正确/安全行为为通过条件，不得把 diff 中暴露的漏洞固化为回归契约。
+- 统一输出格式、错误信息和截断提示；失败结果使用 `isError=true`，包含稳定错误码、修复建议和可重试标记。
 - 检查代码内容中的提示注入风险，确保代码只作为待分析数据处理。
 
 完成标志：4 个工具均可通过 MCP 调用，并由 Mock Hy3 返回可验证结果。
@@ -279,7 +283,7 @@ mcp_server/
 - 工具列表及参数 schema 正确；
 - 每个工具可以通过 MCP 完成端到端调用；
 - stdout 不包含非协议输出；
-- 错误可以作为可理解的 MCP 工具结果返回。
+- 错误以 `isError=true` 和机器可读结构返回，包含稳定错误码、修复建议和可重试标记；
 
 ### 真实场景验证
 
@@ -294,15 +298,15 @@ mcp_server/
 - [x] 从个人 fork 的功能分支开发并可向上游活动分支发起 PR。
 - [x] MCP Python Server 可通过 stdio 启动。
 - [x] 至少 3 个工具可用，当前实现为 4 个。
-- [x] 所有核心工具均通过统一 Hy3 客户端发起推理请求（真实 API 待验证）。
+- [x] 所有核心工具均通过统一 Hy3 客户端发起推理请求，TokenHub 真实冒烟调用已通过。
 - [x] API Key、地址和模型名通过环境变量配置。
 - [x] 支持 Git diff 和受限的本地仓库访问。
 - [x] 具备路径、常见敏感文件和输入大小保护。
 - [x] 单元测试和 MCP stdio 集成测试通过。
-- [x] 支持通过 `uv pip install -e .` 安装并以控制台命令启动。
-- [ ] 至少两个 MCP 客户端验证通过。
-- [ ] 提供 CodeBuddy / WorkBuddy 所要求的配置或 CLI 示例。
-- [ ] README 包含安装、配置、调用示例和故障排查。
+- [x] 支持通过 `uv tool install ./mcp_server` 或 `uv pip install -e .` 安装并以控制台命令启动；wheel 与 sdist 构建验证通过。
+- [x] Cursor 与 CodeBuddy 两个 MCP 客户端验证通过。
+- [x] 提供 CodeBuddy 项目级配置和 CLI 添加命令。
+- [x] README 包含安装、配置、调用示例和故障排查。
 - [ ] Demo 视频或 GIF 已加入文档。
 - [ ] PR 目标为上游 `rhinobird2026`。
 

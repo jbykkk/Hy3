@@ -16,6 +16,172 @@
 
 ---
 
+## 2026-07-14
+
+### 选择性合入个人 main，只保留 MCP 交付目录
+
+用户要求将已确认完成的实现合入个人 `main`，但明确禁止把 `AGENTS.md`、项目状态、日志、交接等过程文档写入 `main`，也不希望修改 `main` 原有文件。因此没有执行普通分支 merge；普通 merge 会带入功能分支已有的协作文档和根 README 修改。改为在独立 worktree 中从功能分支提取 `mcp_server/` 的最终树状态，形成内容等价的精简交付提交。
+
+合入前先让交付目录自包含：移除 `mcp_server/README.md` 对外部项目记录文档的链接；新增 `mcp_server/.gitignore`；把推荐 dotenv 位置、Cursor 模板和 CodeBuddy 模板统一为 `mcp_server/.env`，避免为了保护凭据而修改 `main` 原有根 `.gitignore`；新增对应自动化断言。功能分支只提交 MCP 交付改动为 `0b0c4e6`。
+
+在 `/tmp/hy3-main-delivery-20260714` 的独立 `main` worktree 中，只提取并暂存 23 个 `mcp_server/` 文件。重新创建隔离 Python 环境并从该 worktree 安装项目，验证结果为 41 项 pytest 通过、Ruff 通过、compileall 通过、wheel/sdist 构建通过。随后创建 `main` 提交 `d4ba589 feat: add Hy3 code review MCP server`。该提交相对父提交只新增 `mcp_server/`，没有修改 `main` 原有文件，也没有包含任何项目记录或用户文件。当前 `main` 相对 `origin/main` ahead 1，尚未推送。
+
+推送前再次核对提交树：交付所需的包元数据、两个控制台入口、4 个工具、Hy3 客户端、Git 数据层、Prompt、结构化错误、README、dotenv 示例、双客户端配置、固定 Demo diff 和测试均存在；没有构建产物、缓存、真实 `.env`、视频或过程文档。41 项测试、Ruff、compileall、wheel/sdist 和敏感信息模式检查通过后，已将 `d4ba589` 推送到个人 fork `origin/main`。
+
+### 按活动原始要求完成全量验收核对与 PR 文案
+
+重新完整读取根 `要求.md`，逐条核对 SDK、工具数量与描述、Hy3 API、Git 数据源、stdio、凭据配置、双客户端、CodeBuddy 项目配置、一键安装、README、Demo 和目标分支要求。新增 `docs/mcp-requirements-checklist.md`，将每条要求映射到具体实现文件和验证证据，并明确区分仓库内已完成内容与必须由用户在 GitHub PR 页面完成的外部动作。
+
+针对“是否直接提供 MCP Server 包”进行了两级隔离验证：首先从 `mcp_server/` 源码目录运行 `uv tool install ./mcp_server`，确认能安装 35 个运行依赖并生成两个控制台命令；随后构建 wheel 与 sdist，从 wheel 重新安装后确认 `hy3-code-review-mcp --version` 和 `hy3-code-review-smoke-test --help` 均可运行。由此确认 `mcp_server/` 已是可一键安装的标准 Python 包，无需提交构建产物或预先发布 PyPI。根 `.gitignore` 增加 `mcp_server/dist/`，防止可重复生成的包产物误入提交。
+
+更新 `mcp_server/README.md`，修正“客户端待实测”的过期状态，补充包交付方式、构建命令和验收矩阵入口；同步勾选实施计划中已完成的双客户端、CodeBuddy 配置、README 和打包要求。新增 `docs/mcp-pr-description.md`，详细说明 4 个工具、Hy3 接入、Git 安全边界、安装方式、真实/Mock 验证、已知边界及 Demo 占位，可直接用于向 `Tencent-Hunyuan/Hy3:rhinobird2026` 发起 PR。
+
+用户已完成 Cursor 与 CodeBuddy 录屏，本轮按用户要求不处理视频文件。Demo 是否成功附到 PR 和 PR Base branch 是否正确仍属于用户提交阶段的外部检查项。
+
+完成文档与打包调整后重新执行最终技术复核：40 项 pytest 全部通过，Ruff 通过，Python `compileall` 通过，`git diff --check` 通过，wheel 与 sdist 再次成功构建到临时目录。验证没有调用真实 Hy3，不额外消耗 API 额度。
+
+只读获取上游 `Tencent-Hunyuan/Hy3:rhinobird2026`，目标提交为 `8a12d9a`。`git merge-base` 确认该提交正是当前 `feat/hy3-code-review-mcp` 的共同基线，分支历史只额外包含已有 MCP 功能提交，不存在从个人 fork `main` 夹带到活动 PR 的额外历史。该检查只更新本地 `FETCH_HEAD`，没有合并、提交或推送。
+
+### 接受 CodeBuddy 修正后输出并结束迭代调参
+
+结束旧 MCP 子进程后，用户在 CodeBuddy 中再次调用 `suggest_test_cases`。新结果已经体现修正后的策略：
+
+- 单引号用户名在修复后应正常作为数据处理；
+- SQL 注入测试断言攻击被阻断而非攻击成功；
+- 回归测试要求 `execute` 使用 `?` 与参数元组；
+- 汇总同时列出预期安全结果和预修复失败信号；
+- 明确声明缺陷相关测试不得断言漏洞可利用。
+
+结果中对 email 日志的敏感性仍不完全严谨，说明 Hy3 单次生成存在能力和措辞波动。用户确认当前结果已经足够展示，不需要为单次输出继续反复调整。收到该决定前，源码已加入一条通用约束：当 diff 新增 email、电话、用户标识或凭据日志时，测试必须断言原始值缺失或被脱敏，不得把记录原始个人信息视为正确行为。此后不再增加针对单个样例的特殊逻辑，也不要求继续消耗额度复跑。
+
+最终验证：40 项测试通过，Ruff、compileall 和 `git diff --check` 通过。Cursor 与 CodeBuddy 双客户端验收正式记为 `2/2`，下一步可以录制 Demo。
+
+### 定位并结束 CodeBuddy 使用的旧 MCP 子进程
+
+用户在 Prompt 修正后再次调用 `suggest_test_cases`，结果仍然建议测试“确认未参数化”和“证明注入可行”。进一步检查本机进程发现两个 `hy3-code-review-mcp` 分别启动于 17:19 和 17:24，均早于安全测试 Prompt 修正；因此这次调用实际不能证明新 Prompt 无效，而是 CodeBuddy 仍复用了旧 Python 进程。
+
+完成以下处理：
+
+- 确认 editable 安装实际指向当前仓库的 `prompts.py`，本地新 Python 进程能够加载安全策略；
+- 进一步禁止任何通过测试断言攻击成功、安全控制缺失或敏感信息暴露；
+- 要求每个缺陷测试同时写明安全预期和修复前失败信号；
+- 要求新输出以 `Test target: corrected implementation (secure-post-fix-v1).` 开头，作为可见版本证据；
+- 扩充 Prompt 回归断言，40 项测试与 Ruff 再次通过；
+- 安全结束两个旧 MCP 子进程并确认不再存活。Cursor/CodeBuddy 会在下次调用时按项目配置自动启动新进程。
+
+下一步在 CodeBuddy 复跑同一工具；只有出现 `secure-post-fix-v1` 且测试断言面向修复后安全行为，才能作为最终 Demo 输出。
+
+### CodeBuddy 真实调用通过并修正安全测试断言方向
+
+用户提供 CodeBuddy 调用反馈和界面截图，确认：
+
+- CodeBuddy 成功获取 `hy3-code-review` Server 与 `suggest_test_cases` 工具；
+- 工具运行状态为成功，结果明确来自 MCP Server；
+- 输出覆盖正常行为、边界、失败与安全风险、回归测试；
+- 输出同时识别 f-string SQL 注入和日志记录邮箱造成的敏感信息泄露。
+
+至此 Cursor 与 CodeBuddy 两个不同 MCP 客户端均有真实工具调用证据，核心客户端验收达到 `2/2`。
+
+审阅真实输出时发现部分建议方向不安全：例如测试“确认 SQL 被注入”以及“确认新实现不再使用参数化查询”，会把已知漏洞固化为应通过的回归行为。为此更新 `tests` 场景 Prompt，明确：
+
+- 缺陷测试以修复后的正确或安全行为为通过条件；
+- 不得把脆弱或错误行为写成通过的回归契约；
+- 负向测试可以证明修复前问题，但必须标注修复前失败、修复后通过，并让断言强制安全结果。
+
+新增 Prompt 回归测试。验证结果由 39 项提升为 40 项，pytest 与 Ruff 均通过。CodeBuddy 当前截图证明的是修正前真实调用；正式 Demo 前需要刷新或重启 MCP Server 并复跑，确认新 Prompt 的真实输出方向正确。
+
+### Cursor 真实审查与结构化错误验收通过
+
+用户提供两张 Cursor Agent 调用结果截图，确认 Cursor 客户端的真实调用链已经打通：
+
+- Agent 读取固定 `demo-security-bug.diff`，发现并调用 `review_git_diff`；
+- 工具参数明确显示 `source="provided"`、`focus="security"`、`language="Chinese"`；
+- Hy3 返回中文安全审查报告，并以 `app/users.py` 和 `find_user` 变更作为证据识别严重 SQL 注入问题；
+- 对空 staged diff 的调用显示失败状态，并完整展示 `EMPTY_DIFF`、原始消息、建议操作和 `retryable=false`；
+- 错误结果没有 Python traceback，证明 Cursor 能正确呈现 Server 的 MCP 结构化错误。
+
+因此 Cursor 的连接、工具发现、真实 Hy3 成功调用和错误路径均已验收通过。下一步只需在 CodeBuddy 中完成连接、工具发现和至少一次真实调用，即可形成两个不同 MCP 客户端的核心验收证据。
+
+### Cursor 连接与四工具发现验收通过
+
+用户提供 Cursor MCP 页面截图，确认：
+
+- `hy3-code-review` 显示绿色状态并处于启用状态；
+- Cursor 使用预期的本地虚拟环境控制台命令启动 Server；
+- `review_git_diff`、`explain_code_changes`、`suggest_test_cases`、`generate_pr_summary` 四个工具全部可见。
+
+这证明 Cursor 已成功读取项目配置、启动 stdio Server、完成 MCP 初始化和工具发现。尚不能据此认定 Cursor 真实 Hy3 调用已经通过；下一步需要使用固定 Demo diff 调用 `review_git_diff`，再使用空 staged diff 验证 `EMPTY_DIFF` 结构化错误。
+
+### 安装并准备 Cursor 与 CodeBuddy CN 本机验收环境
+
+用户确认已经安装 Cursor 和 CodeBuddy。检查发现两个 macOS GUI 应用均存在，但没有安装对应终端 CLI；GUI 足以完成本次活动的双客户端 Demo。
+
+完成以下本机配置：
+
+- 生成 `.cursor/mcp.json`，供 Cursor 读取项目级 stdio MCP Server；
+- 生成根 `.mcp.json`，供 CodeBuddy CN 读取项目级 MCP Server；
+- 两份配置使用绝对 Server、根 `.env` 与工作区路径，避免从 Dock 启动时无法继承终端变量；
+- 配置没有包含真实 API Key，且与根 `.env` 一样均通过 Git ignore 检查；
+- JSON 格式检查通过；
+- 已分别用 Cursor 和 CodeBuddy CN 打开当前 Hy3 项目。
+
+下一步必须由用户在 GUI 中完成项目/MCP 首次信任，随后确认连接状态、4 个工具发现、固定 Demo diff 的真实调用以及空 diff 的结构化错误展示。
+
+### 加强 MCP 工具描述、只读注解与结构化错误
+
+根据活动评审建议与用户确认，继续保持本地 stdio、4 个工具、只读开源实现，不引入远程 SSE、动态工具发现或付费分层。本轮专注增强 MCP 客户端实际使用体验：
+
+- 四个工具说明新增适用场景、相邻工具选择、预期 Markdown 内容和不会执行的操作；
+- 参数 schema 进一步说明 4 类 diff 来源、字段依赖关系和敏感内容边界；
+- 四个工具声明 `readOnlyHint=true`、`destructiveHint=false`、`idempotentHint=true`；
+- 新增统一错误结果模块，失败时设置 MCP `isError=true`，文本 JSON 与 `structuredContent` 同时提供 `code`、`message`、`suggested_action` 和 `retryable`；
+- Git 错误细分为空输入、空 diff、工作区越界、无效仓库/引用、Git 失败、超时和不可执行；
+- Hy3 错误细分为认证、限流、连接、超时、服务端、普通 API 和无效响应；
+- 未知异常不会把内部异常内容直接暴露给客户端。
+
+新增 MCP 直接调用和真实 stdio 子进程错误测试，并补充 Git 超时及 Hy3 HTTP 状态分类测试。验证结果：39 项测试通过，Ruff 通过。至此核心 MCP 工具已具备进入 Cursor 和 CodeBuddy 真实客户端验收的条件。
+
+### 新 TokenHub Key 与 `hy3` 模型真实冒烟验证通过
+
+用户在根 `.env` 中更新了 API Key 和模型字段。验证过程未打印、记录或提交任何 Key 内容：
+
+- `hy3-code-review-mcp --check-config` 通过，确认当前模型为 `hy3`、Base URL 为 TokenHub `/v1` 地址、工作区配置有效；
+- 使用内置安全缺陷 diff 发起一次真实 `hy3-code-review-smoke-test`，请求成功返回；
+- Hy3 准确识别了参数化查询被改成 f-string 后引入的 SQL 注入漏洞，给出了文件/代码证据、影响、置信度和恢复参数化查询的建议；
+- 真实接口接受当前 `chat_template_kwargs.reasoning_effort=high` 请求结构。
+
+此前的 TokenHub `401002` 认证阻塞已解除。后续自动化仍使用 Fake Analyzer，真实额度只用于另外 3 个工具的小范围输出检查和两个 MCP 客户端验收。
+
+### 规范化本地 dotenv 并增加显式加载支持
+
+用户将真实 Hy3 配置放入根 `.env`，初始键名为小写 `apikey`、`model`、`base_url`，文件权限为 `644`，且未被 Git ignore。处理过程中从未打印或写入日志任何实际值。
+
+完成以下安全调整：
+
+- 键名机械规范化为 `HY3_API_KEY`、`HY3_MODEL` 和 `HY3_BASE_URL`；
+- 文件权限收紧为 `600`；
+- 根 `.gitignore` 增加 `.env` 和 `.env.*`，保留 `.env.example`；
+- `pyproject.toml` 将 `python-dotenv` 声明为直接依赖；
+- `Settings.from_env()` 支持通过显式 `HY3_ENV_FILE` 读取 dotenv，进程环境变量覆盖文件同名值；
+- Cursor 和 CodeBuddy 模板改为传递 `.env` 路径，不再分别传递真实配置字段；
+- 增加文件加载、环境覆盖和缺失文件测试。
+
+验证结果：32 项测试通过，Ruff 通过，真实 `.env` 配置检查通过。
+
+### TokenHub 真实接口诊断
+
+初始 Base URL 是缺少 scheme 的纯域名，规范化为用户确认的 `https://tokenhub.tencentmaas.com/v1`。在允许外部网络的环境中调用后，DNS、TLS 和 Chat Completions 路由均可达，服务返回 HTTP 401。
+
+进一步读取脱敏错误信息，得到 TokenHub 错误码 `401002`：API Key 不存在或签名验证失败。安全结构检查确认当前 Key：
+
+- 非空且无空格；
+- 以标准 `sk-` 开头；
+- 不是 `sk-tp-` Token Plan Key；
+- 没有误带 `Bearer `；
+- 不是包含 `***` 的脱敏副本。
+
+模型配置为官方支持的 `hy3-preview`。因此当前问题不在 dotenv 文本格式、Base URL 或模型名，而在 Key 的来源、状态、账号/站点或访问权限。下一步需要用户从 TokenHub API Key 管理页重新复制或创建启用状态的 Key，并确保访问范围包含 Hy3。
+
 ## 2026-07-13
 
 ### 执行本轮最终收工

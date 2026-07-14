@@ -11,5 +11,9 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
+/mcp_server/dist/
 .cursor/mcp.json
 .mcp.json
+.env
+.env.*
+!.env.example
