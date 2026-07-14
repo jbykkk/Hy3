@@ -2,7 +2,8 @@
 
 一个通过本地 stdio 运行、由 Hy3 驱动的只读代码评审 MCP Server。它可以读取 Git diff，也可以接收调用方直接提供的 unified diff，然后调用 OpenAI 兼容的 Hy3 API 完成审查和总结。
 
-> 当前状态：核心实现、Mock 端到端测试和 stdio 协议测试已完成；真实 Hy3 API、Cursor 和 CodeBuddy 验证尚未完成。客户端配置当前是待实测模板。
+> 当前状态：核心实现、Mock/stdio 自动化测试、TokenHub 真实 Hy3 推理、Cursor 与
+> CodeBuddy 双客户端调用均已验证。
 
 ## 工具
 
@@ -20,6 +21,24 @@
 - `refs`：一个 Git 引用到工作区，或两个引用之间的差异；
 - `provided`：调用方直接传入的 unified diff。
 
+四个工具均声明为只读、非破坏且幂等。成功时返回 Hy3 生成的 Markdown；失败时返回
+MCP `isError=true`，并同时提供机器可读的结构化内容：
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "EMPTY_DIFF",
+    "message": "the selected diff is empty",
+    "suggested_action": "Choose a diff source that currently contains changes.",
+    "retryable": false
+  }
+}
+```
+
+稳定错误码区分配置、输入、工作区、Git、Hy3 认证、限流、连接、超时和服务端故障，便于
+MCP 客户端决定是修改参数、修复配置还是稍后重试。
+
 ## 环境要求
 
 - Python 3.11 或更高版本；
@@ -27,6 +46,23 @@
 - 一个可用的 OpenAI 兼容 Hy3 API，包括 Base URL、API Key 和模型名。
 
 ## 安装
+
+`mcp_server/` 本身就是可安装的标准 Python 包，不需要预先发布到 PyPI，也不需要提交
+生成的 wheel。最短安装命令是：
+
+```bash
+uv tool install ./mcp_server
+```
+
+该方式会隔离安装运行依赖，并在命令路径中提供 `hy3-code-review-mcp` 与
+`hy3-code-review-smoke-test`。项目已同时验证源码目录安装、wheel/sdist 构建和从 wheel
+重新安装。需要生成离线分发产物时可运行：
+
+```bash
+uv build --project mcp_server
+```
+
+产物位于 `mcp_server/dist/`，该目录不纳入版本控制。
 
 ### 方式一：安装为 uv tool
 
@@ -78,10 +114,11 @@ uv pip install --python .venv/bin/python -e .
 
 ## 配置
 
-Server 不自动读取 `.env`，所有配置都从启动进程的环境变量读取：
+Server 默认从启动进程的环境变量读取配置。设置 `HY3_ENV_FILE` 后，也可以显式加载指定的 dotenv 文件；进程环境变量优先于文件中的同名值。
 
 | 环境变量 | 必需 | 默认值 | 说明 |
 |---|---:|---|---|
+| `HY3_ENV_FILE` | 否 | 无 | dotenv 文件路径；只在显式设置时读取 |
 | `HY3_API_KEY` | 是 | 无 | Hy3 API Key；本地服务也应显式设置，例如 `EMPTY` |
 | `HY3_BASE_URL` | 是 | 无 | OpenAI 兼容 API Base URL，例如 `http://127.0.0.1:8000/v1` |
 | `HY3_MODEL` | 否 | `hy3` | API 使用的模型名 |
@@ -90,7 +127,15 @@ Server 不自动读取 `.env`，所有配置都从启动进程的环境变量读
 | `HY3_MAX_DIFF_CHARS` | 否 | `120000` | 单次发送给模型的最大 diff 字符数 |
 | `HY3_WORKSPACE_ROOT` | 否 | Server 启动目录 | 允许访问的仓库根目录 |
 
-开发时可以参考 `.env.example`，但不要提交真实 Key。
+开发时可以复制交付目录中的 `.env.example`，但不要提交真实 Key。`mcp_server/.gitignore`
+已经忽略 `mcp_server/.env`，建议将真实文件放在该位置、设置权限为 `600`，并通过绝对
+路径引用：
+
+```bash
+cp mcp_server/.env.example mcp_server/.env
+chmod 600 mcp_server/.env
+export HY3_ENV_FILE="$(pwd)/mcp_server/.env"
+```
 
 ## Cursor 项目配置
 
@@ -105,10 +150,7 @@ cp mcp_server/examples/cursor.mcp.json .cursor/mcp.json
 
 ```bash
 export HY3_MCP_COMMAND="$(pwd)/mcp_server/.venv/bin/hy3-code-review-mcp"
-export HY3_API_KEY="your-key"
-export HY3_BASE_URL="https://your-hy3-endpoint/v1"
-export HY3_MODEL="hy3"
-export HY3_REASONING_EFFORT="high"
+export HY3_ENV_FILE="$(pwd)/mcp_server/.env"
 ```
 
 模板使用 Cursor 的环境变量引用语法，并把 `HY3_WORKSPACE_ROOT` 设为 `${workspaceFolder}`。如果通过桌面图标启动 Cursor，需确认 GUI 进程可以读取这些环境变量；否则可在个人的、不提交版本控制的配置中填入本地值。
@@ -127,17 +169,14 @@ cp mcp_server/examples/codebuddy.mcp.json .mcp.json
 
 ```bash
 export HY3_MCP_COMMAND="$(pwd)/mcp_server/.venv/bin/hy3-code-review-mcp"
-export HY3_API_KEY="your-key"
-export HY3_BASE_URL="https://your-hy3-endpoint/v1"
-export HY3_MODEL="hy3"
-export HY3_REASONING_EFFORT="high"
+export HY3_ENV_FILE="$(pwd)/mcp_server/.env"
 export HY3_WORKSPACE_ROOT="$(pwd)"
 ```
 
 也可以通过 CodeBuddy CLI 添加项目级 Server：
 
 ```bash
-codebuddy mcp add-json --scope project hy3-code-review '{"type":"stdio","command":"${HY3_MCP_COMMAND}","env":{"HY3_API_KEY":"${HY3_API_KEY}","HY3_BASE_URL":"${HY3_BASE_URL}","HY3_MODEL":"${HY3_MODEL:-hy3}","HY3_REASONING_EFFORT":"${HY3_REASONING_EFFORT:-high}","HY3_WORKSPACE_ROOT":"${HY3_WORKSPACE_ROOT}"},"description":"Read-only Git diff review powered by Hy3"}'
+codebuddy mcp add-json --scope project hy3-code-review '{"type":"stdio","command":"${HY3_MCP_COMMAND}","env":{"HY3_ENV_FILE":"${HY3_ENV_FILE:-mcp_server/.env}","HY3_WORKSPACE_ROOT":"${HY3_WORKSPACE_ROOT}"},"description":"Read-only Git diff review powered by Hy3"}'
 ```
 
 查看连接状态：
@@ -195,7 +234,11 @@ uv pip install --python .venv/bin/python -e . pytest pytest-asyncio ruff
 
 ### Server 可以连接，但工具调用报缺少环境变量
 
-工具列表采用延迟配置，因此连接成功不代表 API 配置完整。检查 `HY3_API_KEY` 和 `HY3_BASE_URL` 是否实际传给 MCP 子进程。
+工具列表采用延迟配置，因此连接成功不代表 API 配置完整。检查 `HY3_ENV_FILE` 是否指向真实文件，或确认 `HY3_API_KEY` 和 `HY3_BASE_URL` 已实际传给 MCP 子进程。
+
+### TokenHub 返回 HTTP 401 / 401002
+
+确认 API Key 来自 TokenHub 的 API Key 管理页，而不是旧混元控制台或 Token Plan。检查 Key 处于启用状态，并且访问范围包含 Hy3。广州地域按量 API 使用 `https://tokenhub.tencentmaas.com/v1`；Token Plan Key 和地址是另一套配置，不能混用。
 
 ### `repository_path must stay inside HY3_WORKSPACE_ROOT`
 

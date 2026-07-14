@@ -3,10 +3,7 @@
     "hy3-code-review": {
       "command": "${env:HY3_MCP_COMMAND}",
       "env": {
-        "HY3_API_KEY": "${env:HY3_API_KEY}",
-        "HY3_BASE_URL": "${env:HY3_BASE_URL}",
-        "HY3_MODEL": "${env:HY3_MODEL}",
-        "HY3_REASONING_EFFORT": "${env:HY3_REASONING_EFFORT}",
+        "HY3_ENV_FILE": "${workspaceFolder}/mcp_server/.env",
         "HY3_WORKSPACE_ROOT": "${workspaceFolder}"
       }
     }

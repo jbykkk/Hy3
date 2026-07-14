@@ -4,10 +4,7 @@
       "type": "stdio",
       "command": "${HY3_MCP_COMMAND}",
       "env": {
-        "HY3_API_KEY": "${HY3_API_KEY}",
-        "HY3_BASE_URL": "${HY3_BASE_URL}",
-        "HY3_MODEL": "${HY3_MODEL:-hy3}",
-        "HY3_REASONING_EFFORT": "${HY3_REASONING_EFFORT:-high}",
+        "HY3_ENV_FILE": "${HY3_ENV_FILE:-mcp_server/.env}",
         "HY3_WORKSPACE_ROOT": "${HY3_WORKSPACE_ROOT}"
       },
       "description": "Read-only Git diff review powered by Hy3"

@@ -3,38 +3,63 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from functools import lru_cache
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field
 
 from . import __version__
 from .config import ConfigurationError, Settings
-from .git_service import DiffSource, GitService
-from .hy3_client import Hy3Client
+from .git_service import DiffSource, GitService, GitServiceError
+from .hy3_client import Hy3Client, Hy3ClientError
 from .review_service import ReviewService
+from .tool_errors import error_result
+
+logger = logging.getLogger(__name__)
 
 RepositoryPath = Annotated[
     str,
-    Field(description="Repository path inside the configured HY3_WORKSPACE_ROOT."),
+    Field(
+        description=(
+            "Repository path inside HY3_WORKSPACE_ROOT. Relative paths are resolved from the "
+            "workspace root; ignored when source='provided'."
+        )
+    ),
 ]
 DiffSourceInput = Annotated[
     DiffSource,
-    Field(description="Diff source: working_tree, staged, refs, or provided."),
+    Field(
+        description=(
+            "Select working_tree for unstaged changes, staged for git-added changes, refs for "
+            "Git revision comparison, or provided when passing provided_diff directly."
+        )
+    ),
 ]
 BaseRef = Annotated[
     str | None,
-    Field(description="Base Git revision; required when source is refs."),
+    Field(description="Base commit, branch, or tag. Required only when source='refs'."),
 ]
 TargetRef = Annotated[
     str | None,
-    Field(description="Optional target Git revision used with source refs."),
+    Field(
+        description=(
+            "Optional target commit, branch, or tag when source='refs'. Omit it to compare "
+            "base_ref with the current working tree."
+        )
+    ),
 ]
 ProvidedDiff = Annotated[
     str | None,
-    Field(description="Raw unified diff; required when source is provided."),
+    Field(
+        description=(
+            "Raw unified diff. Required only when source='provided'; do not include secrets or "
+            "unrelated repository content."
+        )
+    ),
 ]
 Focus = Annotated[
     Literal["all", "correctness", "security", "performance", "maintainability"],
@@ -42,12 +67,19 @@ Focus = Annotated[
 ]
 OutputLanguage = Annotated[
     str,
-    Field(description="Human language requested for the analysis result."),
+    Field(description="Human language for the result, for example Chinese or English."),
 ]
 TestFramework = Annotated[
     str | None,
     Field(description="Optional preferred test framework, such as pytest or Vitest."),
 ]
+
+_READ_ONLY_ANNOTATIONS = ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=True,
+)
 
 
 @lru_cache(maxsize=1)
@@ -73,7 +105,20 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
     def get_service() -> ReviewService:
         return service or _default_service()
 
-    @mcp.tool(structured_output=False)
+    async def execute_tool(**kwargs: Any) -> str | CallToolResult:
+        try:
+            return await get_service().run(**kwargs)
+        except (ConfigurationError, GitServiceError, Hy3ClientError) as exc:
+            return error_result(exc)
+        except Exception as exc:  # pragma: no cover - defensive protocol boundary
+            logger.error("Unexpected MCP tool failure: %s", type(exc).__name__)
+            return error_result(exc)
+
+    @mcp.tool(
+        title="Review Git Diff",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        structured_output=False,
+    )
     async def review_git_diff(
         repository_path: RepositoryPath = ".",
         source: DiffSourceInput = "working_tree",
@@ -82,8 +127,13 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
         provided_diff: ProvidedDiff = None,
         focus: Focus = "all",
         language: OutputLanguage = "Chinese",
-    ) -> str:
-        """Review a Git diff with Hy3 and report evidence-based findings.
+    ) -> str | CallToolResult:
+        """Find correctness, security, performance, and maintainability issues in a diff.
+
+        Use this tool when the user asks for a code review or wants defects prioritized. It
+        returns Markdown findings with code evidence, severity/impact, confidence, and concrete
+        remediation. It does not modify files. For a neutral explanation without defect hunting,
+        use explain_code_changes instead.
 
         Args:
             repository_path: Repository path inside HY3_WORKSPACE_ROOT.
@@ -94,7 +144,7 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
             focus: Review all areas or prioritize one quality dimension.
             language: Human language requested for the result.
         """
-        return await get_service().run(
+        return await execute_tool(
             task="review",
             repository_path=repository_path,
             source=source,
@@ -106,7 +156,11 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
             reasoning_effort="high",
         )
 
-    @mcp.tool(structured_output=False)
+    @mcp.tool(
+        title="Explain Code Changes",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        structured_output=False,
+    )
     async def explain_code_changes(
         repository_path: RepositoryPath = ".",
         source: DiffSourceInput = "working_tree",
@@ -114,8 +168,13 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
         target_ref: TargetRef = None,
         provided_diff: ProvidedDiff = None,
         language: OutputLanguage = "Chinese",
-    ) -> str:
-        """Explain the purpose, behavior impact, compatibility, and risks of a code diff.
+    ) -> str | CallToolResult:
+        """Explain what a diff changes without treating every change as a defect.
+
+        Use this tool for onboarding, change walkthroughs, compatibility analysis, or user-facing
+        behavior summaries. It returns grounded Markdown covering purpose, behavior, affected
+        components, compatibility, and risks. Use review_git_diff when the primary goal is finding
+        actionable defects.
 
         Args:
             repository_path: Repository path inside HY3_WORKSPACE_ROOT.
@@ -125,7 +184,7 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
             provided_diff: Required raw unified diff when source is provided.
             language: Human language requested for the result.
         """
-        return await get_service().run(
+        return await execute_tool(
             task="explain",
             repository_path=repository_path,
             source=source,
@@ -136,7 +195,11 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
             reasoning_effort="low",
         )
 
-    @mcp.tool(structured_output=False)
+    @mcp.tool(
+        title="Suggest Test Cases",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        structured_output=False,
+    )
     async def suggest_test_cases(
         repository_path: RepositoryPath = ".",
         source: DiffSourceInput = "working_tree",
@@ -145,8 +208,13 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
         provided_diff: ProvidedDiff = None,
         test_framework: TestFramework = None,
         language: OutputLanguage = "Chinese",
-    ) -> str:
-        """Generate evidence-based tests for a code diff using Hy3.
+    ) -> str | CallToolResult:
+        """Design tests that specifically cover behavior introduced or changed by a diff.
+
+        Use this tool when the user asks what to test or wants a regression plan. It returns
+        prioritized Markdown test cases covering normal, boundary, failure, regression, and
+        security paths, with setup and expected outcomes grounded in the diff. It suggests tests
+        but does not execute or create them.
 
         Args:
             repository_path: Repository path inside HY3_WORKSPACE_ROOT.
@@ -157,7 +225,7 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
             test_framework: Optional preferred framework, such as pytest or Vitest.
             language: Human language requested for the result.
         """
-        return await get_service().run(
+        return await execute_tool(
             task="tests",
             repository_path=repository_path,
             source=source,
@@ -169,7 +237,11 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
             reasoning_effort="high",
         )
 
-    @mcp.tool(structured_output=False)
+    @mcp.tool(
+        title="Generate Pull Request Summary",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        structured_output=False,
+    )
     async def generate_pr_summary(
         repository_path: RepositoryPath = ".",
         source: DiffSourceInput = "working_tree",
@@ -177,8 +249,12 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
         target_ref: TargetRef = None,
         provided_diff: ProvidedDiff = None,
         language: OutputLanguage = "Chinese",
-    ) -> str:
-        """Generate a grounded pull request title, summary, risks, and validation checklist.
+    ) -> str | CallToolResult:
+        """Turn a diff into a concise pull request description grounded only in visible changes.
+
+        Use this tool when preparing or reviewing PR documentation. It returns Markdown containing
+        a suggested title, change summary, behavior impact, risks, and validation checklist. It
+        does not create, update, or submit a pull request.
 
         Args:
             repository_path: Repository path inside HY3_WORKSPACE_ROOT.
@@ -188,7 +264,7 @@ def create_server(service: ReviewService | None = None) -> FastMCP:
             provided_diff: Required raw unified diff when source is provided.
             language: Human language requested for the result.
         """
-        return await get_service().run(
+        return await execute_tool(
             task="pr_summary",
             repository_path=repository_path,
             source=source,

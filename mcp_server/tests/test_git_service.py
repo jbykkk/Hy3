@@ -130,3 +130,22 @@ def test_reject_option_like_ref(tmp_path: Path) -> None:
 
     with pytest.raises(GitServiceError, match="safe Git reference"):
         service.collect_diff(source="refs", base_ref="--output=/tmp/file")
+
+
+def test_git_timeout_has_actionable_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    service = GitService(tmp_path, max_diff_chars=100)
+
+    def timeout(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(cmd="git", timeout=30)
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+
+    with pytest.raises(GitServiceError) as caught:
+        service.collect_diff(source="working_tree")
+
+    assert caught.value.code == "GIT_TIMEOUT"
+    assert caught.value.retryable is True
+    assert "retry" in caught.value.suggested_action.lower()
